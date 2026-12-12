@@ -282,7 +282,20 @@
   .targets-row {
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px 18px;
     margin-bottom: 32px;
+  }
+
+  .export-msg {
+    text-align: right;
+    margin-top: -24px;
+    margin-bottom: 32px;
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    color: var(--accent, #c0462a);
   }
 
   .targets-toggle {
@@ -962,6 +975,7 @@ function App() {
   const [editingFavId, setEditingFavId] = useState(null);
   const [editFavDraft, setEditFavDraft] = useState(null);
   const [savedFavThisRound, setSavedFavThisRound] = useState(false);
+  const [exportMsg, setExportMsg] = useState('');
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -1001,6 +1015,72 @@ function App() {
   function persistFavorites(next) {
     try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(next)); }
     catch (e) { console.error('Storage failed:', e); }
+  }
+
+  function buildExport() {
+    return JSON.stringify({
+      app: 'fork-and-ledger',
+      schema: 1,
+      exported_at: new Date().toISOString(),
+      targets,
+      favorites,
+      entries: allEntries,
+    }, null, 2);
+  }
+
+  function flashExport(msg) {
+    setExportMsg(msg);
+    setTimeout(() => setExportMsg(''), 4000);
+  }
+
+  async function copyLog() {
+    const text = buildExport();
+    try {
+      await navigator.clipboard.writeText(text);
+      flashExport('Log copied to clipboard');
+      return;
+    } catch (e) {}
+    // Fallback for contexts where the async clipboard API is unavailable
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    flashExport(ok ? 'Log copied to clipboard' : 'Copy blocked — try Export file');
+  }
+
+  async function exportFile() {
+    const text = buildExport();
+    const filename = `fork-and-ledger-${todayKey()}.json`;
+    try {
+      const file = new File([text], filename, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Fork & Ledger export' });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      flashExport('Saved ' + filename);
+    } catch (e) {
+      flashExport('Export failed');
+    }
   }
 
   function todayKey() {
@@ -1371,11 +1451,20 @@ function App() {
       </div>
 
       <div className="targets-row">
+        <button className="targets-toggle" onClick={copyLog}>
+          <span className="arrow">⧉</span>
+          Copy log
+        </button>
+        <button className="targets-toggle" onClick={exportFile}>
+          <span className="arrow">↓</span>
+          Export file
+        </button>
         <button className="targets-toggle" onClick={() => setEditingTargets(t => !t)}>
           <span className="arrow">{editingTargets ? '×' : '✎'}</span>
           {editingTargets ? 'Close targets' : 'Edit daily targets'}
         </button>
       </div>
+      {exportMsg && <div className="export-msg">{exportMsg}</div>}
 
       {editingTargets && (
         <div className="targets-editor">
